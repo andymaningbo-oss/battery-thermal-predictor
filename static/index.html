@@ -1,0 +1,613 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>电池温度预测 - 数据分析平台</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+<script src="https://cdn.jsdelivr.net/npm/papaparse@5/papaparse.min.js"></script>
+<style>
+* { margin: 0; padding: 0; box-sizing: border-box; }
+body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #0f1117; color: #e1e4e8; min-height: 100vh; }
+
+.header { background: linear-gradient(135deg, #1a1d2e 0%, #252840 100%); padding: 24px 32px; border-bottom: 1px solid #30363d; display: flex; align-items: center; justify-content: space-between; }
+.header h1 { font-size: 20px; font-weight: 600; }
+.header h1 span { color: #f0883e; }
+.header .badge { background: #238636; color: #fff; padding: 4px 12px; border-radius: 20px; font-size: 12px; }
+
+.container { max-width: 1200px; margin: 0 auto; padding: 24px; }
+
+.card { background: #161b22; border: 1px solid #30363d; border-radius: 8px; padding: 24px; margin-bottom: 20px; }
+.card h2 { font-size: 16px; font-weight: 600; margin-bottom: 16px; color: #f0883e; }
+
+/* Config Section */
+.config-row { display: flex; gap: 16px; align-items: end; flex-wrap: wrap; }
+.config-row label { font-size: 13px; color: #8b949e; display: block; margin-bottom: 4px; }
+.config-row input { background: #0d1117; border: 1px solid #30363d; color: #e1e4e8; padding: 8px 12px; border-radius: 6px; font-size: 14px; width: 240px; }
+.config-row input:focus { outline: none; border-color: #f0883e; }
+.config-row button { background: #f0883e; color: #fff; border: none; padding: 9px 20px; border-radius: 6px; cursor: pointer; font-size: 14px; font-weight: 500; }
+.config-row button:hover { background: #d2741e; }
+
+/* Upload */
+.upload-zone { border: 2px dashed #30363d; border-radius: 8px; padding: 40px; text-align: center; cursor: pointer; transition: all 0.2s; }
+.upload-zone:hover, .upload-zone.dragover { border-color: #f0883e; background: rgba(240,136,62,0.05); }
+.upload-zone p { color: #8b949e; font-size: 14px; margin-top: 8px; }
+.upload-zone .icon { font-size: 36px; }
+.upload-zone.has-file { border-color: #238636; background: rgba(35,134,54,0.05); }
+
+/* Data Info */
+.data-info { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-top: 16px; }
+.data-info .stat { background: #0d1117; border-radius: 6px; padding: 12px; text-align: center; }
+.data-info .stat .val { font-size: 22px; font-weight: 700; color: #f0883e; }
+.data-info .stat .lbl { font-size: 12px; color: #8b949e; margin-top: 4px; }
+
+/* Run button */
+.run-section { text-align: center; margin: 20px 0; }
+.run-btn { background: linear-gradient(135deg, #238636, #2ea043); color: #fff; border: none; padding: 14px 48px; border-radius: 8px; font-size: 16px; font-weight: 600; cursor: pointer; }
+.run-btn:hover { opacity: 0.9; }
+.run-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.progress { margin-top: 12px; color: #8b949e; font-size: 13px; }
+
+/* Results */
+.results { display: none; }
+.results.show { display: block; }
+.charts-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 16px; }
+.chart-box { background: #0d1117; border-radius: 6px; padding: 16px; }
+.chart-box h3 { font-size: 13px; color: #8b949e; margin-bottom: 8px; }
+.chart-box canvas { width: 100% !important; }
+.chart-full { grid-column: 1 / -1; }
+
+/* Summary */
+.summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.summary-item { background: #0d1117; border-radius: 6px; padding: 16px; }
+.summary-item .val { font-size: 28px; font-weight: 700; }
+.summary-item .lbl { font-size: 12px; color: #8b949e; margin-top: 4px; }
+.val.warn { color: #f0883e; }
+.val.danger { color: #f85149; }
+.val.safe { color: #238636; }
+
+/* Export */
+.export-row { display: flex; gap: 12px; justify-content: center; }
+.export-btn { background: #30363d; color: #e1e4e8; border: 1px solid #484f58; padding: 10px 24px; border-radius: 6px; cursor: pointer; font-size: 14px; }
+.export-btn:hover { background: #484f58; }
+
+/* Alert badge */
+.alert-badge { display: inline-block; padding: 4px 10px; border-radius: 4px; font-size: 12px; font-weight: 600; }
+.alert-badge.yes { background: rgba(248,81,73,0.15); color: #f85149; }
+.alert-badge.no { background: rgba(35,134,54,0.15); color: #238636; }
+
+/* Threshold line note */
+.note { font-size: 12px; color: #8b949e; margin-top: 8px; }
+
+/* Hidden file input */
+#fileInput { display: none; }
+
+@media (max-width: 768px) {
+  .charts-grid { grid-template-columns: 1fr; }
+  .container { padding: 16px; }
+}
+</style>
+</head>
+<body>
+
+<div class="header">
+  <h1>🔋 电池温度预测 · <span>数据分析平台</span></h1>
+  <div class="badge">v1.0</div>
+</div>
+
+<div class="container">
+
+  <!-- Config -->
+  <div class="card">
+    <h2>⚙️ 配置</h2>
+    <div class="config-row">
+      <div>
+        <label>API 地址</label>
+        <input id="apiUrl" value="http://localhost:8000" placeholder="http://localhost:8000">
+      </div>
+      <div>
+        <label>API Key</label>
+        <input id="apiKey" value="" placeholder="atk_xxxxx">
+      </div>
+      <div>
+        <label>预警阈值 (°C)</label>
+        <input id="threshold" type="number" value="55" step="1">
+      </div>
+      <button onclick="saveConfig()">保存配置</button>
+    </div>
+    <div class="note">API Key 留空则不携带认证头。配置自动保存到浏览器本地。</div>
+  </div>
+
+  <!-- Upload -->
+  <div class="card">
+    <h2>📤 数据上传</h2>
+    <div class="upload-zone" id="dropZone" onclick="document.getElementById('fileInput').click()">
+      <div class="icon">📁</div>
+      <p>拖拽 CSV 文件到此处，或点击选择文件</p>
+      <p style="font-size:12px; margin-top:4px;">支持列名：temperature/voltage/current（或中文：温度/电压/电流）</p>
+    </div>
+    <input type="file" id="fileInput" accept=".csv" onchange="handleFile(event)">
+    <div class="data-info" id="dataInfo" style="display:none"></div>
+  </div>
+
+  <!-- Run -->
+  <div class="run-section">
+    <button class="run-btn" id="runBtn" disabled onclick="runAnalysis()">▶ 开始分析</button>
+    <div class="progress" id="progress" style="display:none"></div>
+  </div>
+
+  <!-- Results -->
+  <div class="results" id="results">
+    <!-- Summary -->
+    <div class="card">
+      <h2>📊 分析摘要</h2>
+      <div class="summary-grid" id="summaryGrid"></div>
+    </div>
+
+    <!-- Charts -->
+    <div class="card">
+      <h2>📈 可视化</h2>
+      <div class="charts-grid">
+        <div class="chart-box chart-full">
+          <h3>温度：原始数据 + 预测结果（红线 = 预测，橙线 = 预警阈值）</h3>
+          <canvas id="chartMain"></canvas>
+        </div>
+        <div class="chart-box">
+          <h3>电压</h3>
+          <canvas id="chartVoltage"></canvas>
+        </div>
+        <div class="chart-box">
+          <h3>电流</h3>
+          <canvas id="chartCurrent"></canvas>
+        </div>
+        <div class="chart-box chart-full">
+          <h3>预测温度最大值（每个预测窗口）</h3>
+          <canvas id="chartMaxPred"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <!-- Export -->
+    <div class="card">
+      <h2>📥 导出报告</h2>
+      <div class="export-row">
+        <button class="export-btn" onclick="exportCSV()">导出 CSV</button>
+        <button class="export-btn" onclick="exportReport()">导出分析报告（打印）</button>
+      </div>
+    </div>
+  </div>
+
+</div>
+
+<script>
+// State
+let csvData = null;        // parsed rows [{temperature, voltage, current}, ...]
+let results = null;        // analysis results
+let charts = {};           // chart instances
+
+// Load saved config
+window.addEventListener('load', () => {
+  const cfg = JSON.parse(localStorage.getItem('thermal_config') || '{}');
+  if (cfg.apiUrl) document.getElementById('apiUrl').value = cfg.apiUrl;
+  if (cfg.apiKey) document.getElementById('apiKey').value = cfg.apiKey;
+  if (cfg.threshold) document.getElementById('threshold').value = cfg.threshold;
+});
+
+function saveConfig() {
+  const cfg = {
+    apiUrl: document.getElementById('apiUrl').value.replace(/\/+$/, ''),
+    apiKey: document.getElementById('apiKey').value,
+    threshold: parseFloat(document.getElementById('threshold').value)
+  };
+  localStorage.setItem('thermal_config', JSON.stringify(cfg));
+  showToast('✅ 配置已保存');
+}
+
+function getConfig() {
+  return {
+    apiUrl: document.getElementById('apiUrl').value.replace(/\/+$/, ''),
+    apiKey: document.getElementById('apiKey').value,
+    threshold: parseFloat(document.getElementById('threshold').value)
+  };
+}
+
+// Drag & drop
+const dropZone = document.getElementById('dropZone');
+dropZone.addEventListener('dragover', e => { e.preventDefault(); dropZone.classList.add('dragover'); });
+dropZone.addEventListener('dragleave', () => dropZone.classList.remove('dragover'));
+dropZone.addEventListener('drop', e => {
+  e.preventDefault();
+  dropZone.classList.remove('dragover');
+  const file = e.dataTransfer.files[0];
+  if (file && file.name.endsWith('.csv')) parseCSVFile(file);
+});
+
+function handleFile(e) {
+  const file = e.target.files[0];
+  if (file) parseCSVFile(file);
+}
+
+function parseCSVFile(file) {
+  Papa.parse(file, {
+    header: true,
+    dynamicTyping: true,
+    skipEmptyLines: true,
+    complete: function(parsed) {
+      // Auto-detect columns
+      const cols = parsed.meta.fields.map(f => f.trim().toLowerCase());
+      const tempCol = cols.find(c => ['temperature', 'temp', '温度'].includes(c));
+      const voltCol = cols.find(c => ['voltage', 'volt', '电压'].includes(c));
+      const currCol = cols.find(c => ['current', '电流'].includes(c));
+
+      if (!tempCol) {
+        showToast('❌ 未找到温度列（temperature/温度）');
+        return;
+      }
+
+      csvData = parsed.data.map(row => ({
+        temperature: parseFloat(row[tempCol]) || 0,
+        voltage: parseFloat(row[voltCol]) || 0,
+        current: parseFloat(row[currCol]) || 0
+      })).filter(r => !isNaN(r.temperature));
+
+      // Show info
+      const temps = csvData.map(r => r.temperature);
+      const volts = csvData.filter(r => r.voltage !== 0).map(r => r.voltage);
+      const currs = csvData.filter(r => r.current !== 0).map(r => r.current);
+
+      document.getElementById('dataInfo').style.display = 'grid';
+      document.getElementById('dataInfo').innerHTML = `
+        <div class="stat"><div class="val">${csvData.length}</div><div class="lbl">数据点数</div></div>
+        <div class="stat"><div class="val">${Math.min(...temps).toFixed(1)}°C</div><div class="lbl">最低温度</div></div>
+        <div class="stat"><div class="val">${Math.max(...temps).toFixed(1)}°C</div><div class="lbl">最高温度</div></div>
+        <div class="stat"><div class="val">${(temps.reduce((a,b)=>a+b)/temps.length).toFixed(1)}°C</div><div class="lbl">平均温度</div></div>
+        <div class="stat"><div class="val">${volts.length ? (Math.min(...volts).toFixed(2)) : 'N/A'}</div><div class="lbl">最低电压</div></div>
+        <div class="stat"><div class="val">${currs.length ? (Math.max(...currs.map(Math.abs)).toFixed(1)) : 'N/A'}</div><div class="lbl">最大电流(A)</div></div>
+      `;
+
+      dropZone.classList.add('has-file');
+      dropZone.querySelector('p').textContent = `✅ ${file.name}（${csvData.length} 条数据已加载）`;
+      document.getElementById('runBtn').disabled = false;
+
+      showToast(`✅ 已加载 ${csvData.length} 条数据`);
+    },
+    error: function(err) {
+      showToast('❌ CSV 解析失败：' + err.message);
+    }
+  });
+}
+
+// Run analysis
+async function runAnalysis() {
+  if (!csvData) return;
+  const cfg = getConfig();
+  const N_PAST = 30;
+  const N_FUTURE = 20;
+
+  if (csvData.length < N_PAST) {
+    showToast(`❌ 数据至少需要 ${N_PAST} 条，当前只有 ${csvData.length} 条`);
+    return;
+  }
+
+  const btn = document.getElementById('runBtn');
+  const prog = document.getElementById('progress');
+  btn.disabled = true;
+  prog.style.display = 'block';
+
+  // Slide window predictions
+  const step = 10; // predict every 10 points
+  const allPredictions = []; // {startIndex, prediction: []}
+  const alertCount = 0;
+  let totalAlerts = 0;
+
+  const totalSteps = Math.floor((csvData.length - N_PAST) / step);
+  let progress = 0;
+
+  for (let i = 0; i <= csvData.length - N_PAST; i += step) {
+    const window = csvData.slice(i, i + N_PAST);
+    const body = {
+      temperature: window.map(r => r.temperature),
+      voltage: window.map(r => r.voltage),
+      current: window.map(r => r.current),
+      alert_threshold: cfg.threshold
+    };
+
+    try {
+      const headers = { 'Content-Type': 'application/json' };
+      if (cfg.apiKey) headers['X-API-Key'] = cfg.apiKey;
+
+      const resp = await fetch(cfg.apiUrl + '/predict', {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(body)
+      });
+
+      if (!resp.ok) {
+        const err = await resp.json();
+        showToast(`❌ API 错误：${err.detail || resp.status}`);
+        btn.disabled = false;
+        prog.style.display = 'none';
+        return;
+      }
+
+      const data = await resp.json();
+      allPredictions.push({
+        startIndex: i,
+        endIndex: i + N_PAST - 1,
+        predictionStart: i + N_PAST,
+        prediction: data.prediction,
+        alert: data.alert,
+        maxPredicted: data.max_predicted
+      });
+
+      if (data.alert) totalAlerts++;
+    } catch (err) {
+      showToast(`❌ 连接失败：${err.message}`);
+      btn.disabled = false;
+      prog.style.display = 'none';
+      return;
+    }
+
+    progress++;
+    prog.textContent = `分析中... ${progress}/${totalSteps + 1}`;
+  }
+
+  prog.style.display = 'none';
+  btn.disabled = false;
+
+  results = { predictions: allPredictions, totalAlerts };
+  renderResults();
+}
+
+function renderResults() {
+  document.getElementById('results').classList.add('show');
+
+  const cfg = getConfig();
+  const preds = results.predictions;
+  const temps = csvData.map(r => r.temperature);
+
+  // Summary
+  const maxPreds = preds.map(p => p.maxPredicted);
+  const overallMaxPred = Math.max(...maxPreds);
+  const overallMinPred = Math.min(...maxPreds);
+  const avgPred = maxPreds.reduce((a,b) => a+b, 0) / maxPreds.length;
+  const alertWindows = preds.filter(p => p.alert).length;
+
+  const summaryGrid = document.getElementById('summaryGrid');
+  summaryGrid.innerHTML = `
+    <div class="summary-item">
+      <div class="val ${overallMaxPred > cfg.threshold ? 'danger' : 'safe'}">${overallMaxPred.toFixed(1)}°C</div>
+      <div class="lbl">预测最高温度</div>
+    </div>
+    <div class="summary-item">
+      <div class="val ${alertWindows > 0 ? 'warn' : 'safe'}">${alertWindows}</div>
+      <div class="lbl">预警窗口数</div>
+    </div>
+    <div class="summary-item">
+      <div class="val">${preds.length}</div>
+      <div class="lbl">分析窗口数</div>
+    </div>
+    <div class="summary-item">
+      <div class="val">${avgPred.toFixed(1)}°C</div>
+      <div class="lbl">平均预测峰值</div>
+    </div>
+    <div class="summary-item">
+      <div class="val">${overallMinPred.toFixed(1)}°C</div>
+      <div class="lbl">预测最低峰值</div>
+    </div>
+    <div class="summary-item">
+      <div class="val alert-badge ${alertWindows > 0 ? 'yes' : 'no'}">${alertWindows > 0 ? '⚠️ 存在过热风险' : '✅ 温度正常'}</div>
+      <div class="lbl">安全评估</div>
+    </div>
+  `;
+
+  // Build chart data
+  renderChart('chartMain', buildMainChart(cfg, preds));
+  renderChart('chartVoltage', buildSingleChart(csvData.map(r => r.voltage), '电压 (V)', '#58a6ff'));
+  renderChart('chartCurrent', buildSingleChart(csvData.map(r => r.current), '电流 (A)', '#bc8cff'));
+  renderChart('chartMaxPred', buildMaxPredChart(preds, cfg));
+}
+
+function buildMainChart(cfg, preds) {
+  const labels = Array.from({length: csvData.length}, (_, i) => i);
+  const temps = csvData.map(r => r.temperature);
+
+  // Predicted temps (scatter, only show a subset to avoid clutter)
+  const predPoints = [];
+  const predXs = [];
+  for (const p of preds) {
+    for (let j = 0; j < p.prediction.length; j++) {
+      predXs.push(p.predictionStart + j);
+      predPoints.push(p.prediction[j]);
+    }
+  }
+
+  const datasets = [
+    {
+      label: '实际温度',
+      data: temps,
+      borderColor: '#58a6ff',
+      backgroundColor: 'rgba(88,166,255,0.1)',
+      borderWidth: 1.5,
+      pointRadius: 0,
+      fill: true,
+      tension: 0.3
+    },
+    {
+      label: '预测温度',
+      data: predPoints.map((v, i) => ({ x: predXs[i], y: v })),
+      borderColor: '#f85149',
+      backgroundColor: 'rgba(248,81,73,0.15)',
+      borderWidth: 1.5,
+      pointRadius: 0,
+      showLine: false,
+      type: 'scatter'
+    },
+    {
+      label: `预警阈值 (${cfg.threshold}°C)`,
+      data: Array(csvData.length + 20).fill(cfg.threshold),
+      borderColor: '#f0883e',
+      borderWidth: 2,
+      borderDash: [8, 4],
+      pointRadius: 0,
+      fill: false
+    }
+  ];
+
+  return {
+    labels,
+    datasets
+  };
+}
+
+function buildSingleChart(values, label, color) {
+  return {
+    labels: values.map((_, i) => i),
+    datasets: [{
+      label,
+      data: values,
+      borderColor: color,
+      backgroundColor: color + '22',
+      borderWidth: 1.5,
+      pointRadius: 0,
+      fill: true,
+      tension: 0.3
+    }]
+  };
+}
+
+function buildMaxPredChart(preds, cfg) {
+  return {
+    labels: preds.map((_, i) => `窗口${i+1}`),
+    datasets: [
+      {
+        label: '预测最高温度',
+        data: preds.map(p => p.maxPredicted),
+        borderColor: '#f85149',
+        backgroundColor: preds.map(p => p.alert ? 'rgba(248,81,73,0.4)' : 'rgba(248,81,73,0.1)'),
+        borderWidth: 1.5,
+        pointRadius: 3,
+        pointBackgroundColor: preds.map(p => p.alert ? '#f85149' : '#58a6ff'),
+        fill: true,
+        tension: 0.3
+      },
+      {
+        label: `预警阈值 (${cfg.threshold}°C)`,
+        data: Array(preds.length).fill(cfg.threshold),
+        borderColor: '#f0883e',
+        borderWidth: 2,
+        borderDash: [8, 4],
+        pointRadius: 0,
+        fill: false
+      }
+    ]
+  };
+}
+
+function renderChart(canvasId, data) {
+  if (charts[canvasId]) charts[canvasId].destroy();
+  const ctx = document.getElementById(canvasId).getContext('2d');
+  charts[canvasId] = new Chart(ctx, {
+    type: 'line',
+    data,
+    options: {
+      responsive: true,
+      animation: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { labels: { color: '#8b949e', font: { size: 11 } } }
+      },
+      scales: {
+        x: { ticks: { color: '#484f58', maxTicksLimit: 15 }, grid: { color: '#21262d' } },
+        y: { ticks: { color: '#484f58' }, grid: { color: '#21262d' } }
+      }
+    }
+  });
+}
+
+// Export CSV
+function exportCSV() {
+  if (!results) return;
+  const cfg = getConfig();
+  let csv = 'window,start_index,prediction_start,max_predicted,alert\n';
+  for (const p of results.predictions) {
+    csv += `${results.predictions.indexOf(p)+1},${p.startIndex},${p.predictionStart},${p.maxPredicted.toFixed(4)},${p.alert}\n`;
+  }
+  downloadFile(`thermal_report_${Date.now()}.csv`, csv, 'text/csv');
+  showToast('✅ CSV 已导出');
+}
+
+// Export report (print)
+function exportReport() {
+  if (!results) return;
+  const cfg = getConfig();
+  const maxPreds = results.predictions.map(p => p.maxPredicted);
+  const alertWindows = results.predictions.filter(p => p.alert).length;
+
+  const reportHtml = `
+<!DOCTYPE html><html><head><meta charset="UTF-8">
+<title>电池温度预测分析报告</title>
+<style>
+body{font-family:sans-serif;max-width:800px;margin:40px auto;padding:20px;color:#333}
+h1{color:#f0883e;border-bottom:2px solid #eee;padding-bottom:10px}
+table{width:100%;border-collapse:collapse;margin:20px 0}
+th,td{border:1px solid #ddd;padding:8px 12px;text-align:left}
+th{background:#f6f8fa}
+.warn{color:#f85149;font-weight:bold}
+.safe{color:#238636;font-weight:bold}
+.footer{margin-top:40px;color:#999;font-size:12px}
+</style></head><body>
+<h1>🔋 电池温度预测分析报告</h1>
+<p>生成时间：${new Date().toLocaleString('zh-CN')}</p>
+
+<h2>数据概况</h2>
+<table>
+<tr><th>数据点数</th><td>${csvData.length}</td></tr>
+<tr><th>分析窗口数</th><td>${results.predictions.length}</td></tr>
+<tr><th>预警阈值</th><td>${cfg.threshold}°C</td></tr>
+</table>
+
+<h2>预测结果</h2>
+<table>
+<tr><th>指标</th><th>值</th></tr>
+<tr><td>预测最高温度</td><td class="${Math.max(...maxPreds) > cfg.threshold ? 'warn' : 'safe'}">${Math.max(...maxPreds).toFixed(2)}°C</td></tr>
+<tr><td>平均预测峰值</td><td>${(maxPreds.reduce((a,b)=>a+b,0)/maxPreds.length).toFixed(2)}°C</td></tr>
+<tr><td>预警窗口数</th><td class="${alertWindows > 0 ? 'warn' : 'safe'}">${alertWindows} / ${results.predictions.length}</td></tr>
+<tr><td>安全评估</td><td class="${alertWindows > 0 ? 'warn' : 'safe'}">${alertWindows > 0 ? '⚠️ 存在过热风险' : '✅ 温度正常'}</td></tr>
+</table>
+
+<h2>各窗口预测详情（前20）</h2>
+<table>
+<tr><th>窗口</th><th>起始位置</th><th>预测最高温度</th><th>是否预警</th></tr>
+${results.predictions.slice(0, 20).map((p, i) => `<tr><td>${i+1}</td><td>${p.startIndex}</td><td>${p.maxPredicted.toFixed(2)}°C</td><td class="${p.alert ? 'warn' : 'safe'}">${p.alert ? '⚠️ 是' : '否'}</td></tr>`).join('')}
+</table>
+
+<div class="footer">Battery Thermal Predictor · 自动生成报告</div>
+</body></html>`;
+
+  const w = window.open('', '_blank');
+  w.document.write(reportHtml);
+  w.document.close();
+  w.print();
+}
+
+function downloadFile(name, content, type) {
+  const blob = new Blob([content], { type });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url; a.download = name;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function showToast(msg) {
+  const toast = document.createElement('div');
+  toast.textContent = msg;
+  toast.style.cssText = 'position:fixed;top:20px;right:20px;background:#161b22;color:#e1e4e8;border:1px solid #30363d;padding:12px 20px;border-radius:8px;z-index:9999;font-size:14px;box-shadow:0 4px 12px rgba(0,0,0,0.3)';
+  document.body.appendChild(toast);
+  setTimeout(() => toast.remove(), 3000);
+}
+</script>
+
+</body>
+</html>

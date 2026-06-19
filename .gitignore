@@ -1,0 +1,24 @@
+# API 密钥 —— 绝对不能上传
+api_keys.json
+
+# 使用日志
+usage.jsonl
+
+# 模型文件（太大，GitHub有限制，后面用其他方式管理）
+temp_predictor.pt
+scalers.pkl
+
+# Python 缓存
+__pycache__/
+*.pyc
+
+# 日志
+api.log
+
+# 虚拟环境
+venv/
+.venv/
+
+# 系统文件
+.DS_Store
+Thumbs.db
